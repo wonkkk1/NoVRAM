@@ -35,7 +35,7 @@ static void scalar_forward(
     }
 }
 
-static void scalar_backward_input(
+void nv_scalar_backward_input(
     const uint8_t * restrict packed_w,
     const int32_t * restrict dy,
     int32_t       * restrict dx,
@@ -64,7 +64,7 @@ static void scalar_backward_input(
     }
 }
 
-static void scalar_backward_update(
+void nv_scalar_backward_update(
     uint8_t       * restrict packed_w,
     int16_t       * restrict master_w,
     const int8_t  * restrict x,
@@ -115,10 +115,15 @@ static void scalar_backward_update(
 const nv_hal_ops_t nv_hal_scalar = {
     .name            = "scalar-c11",
     .forward_matvec  = scalar_forward,
-    .backward_input  = scalar_backward_input,
-    .backward_update = scalar_backward_update,
+    .backward_input  = nv_scalar_backward_input,
+    .backward_update = nv_scalar_backward_update,
 };
 
 const nv_hal_ops_t *nv_hal_get_ops(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    if (__builtin_cpu_supports("avx2")) {
+        return &nv_hal_avx2;
+    }
+#endif
     return &nv_hal_scalar;
 }

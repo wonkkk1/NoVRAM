@@ -2,7 +2,7 @@ CC      := gcc
 CFLAGS  := -std=c11 -Wall -Wextra -Werror -O3 -march=native -Iinclude -Isrc
 LDFLAGS := -lpthread -lm
 
-SRC := src/mem/arena.c src/nn/tensor.c src/hal/hal_scalar.c
+SRC := src/mem/arena.c src/nn/tensor.c src/hal/hal_scalar.c src/hal/hal_avx2.c
 OBJ := $(SRC:.c=.o)
 
 all: libnovram.a
