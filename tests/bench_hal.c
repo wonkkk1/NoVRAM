@@ -5,6 +5,7 @@
 #include "../src/mem/arena.h"
 #include "../src/nn/tensor.h"
 #include "../src/hal/hal.h"
+#include "../src/hal/threadpool.h"
 
 #define BENCH_ROWS  1024
 #define BENCH_COLS  2048
@@ -27,6 +28,7 @@ int main(void) {
     int8_t  *x        = nv_arena_alloc(&arena, BENCH_COLS * sizeof(int8_t), NOVRAM_CACHE_LINE);
     int32_t *y_scalar = nv_arena_alloc(&arena, BENCH_ROWS * sizeof(int32_t), NOVRAM_CACHE_LINE);
     int32_t *y_avx2   = nv_arena_alloc(&arena, BENCH_ROWS * sizeof(int32_t), NOVRAM_CACHE_LINE);
+    int32_t *y_mt     = nv_arena_alloc(&arena, BENCH_ROWS * sizeof(int32_t), NOVRAM_CACHE_LINE);
 
     for (uint32_t i = 0; i < BENCH_COLS; i++) {
         x[i] = (int8_t)((i % 31) - 15);
@@ -34,18 +36,23 @@ int main(void) {
 
     const nv_hal_ops_t *scalar = &nv_hal_scalar;
     const nv_hal_ops_t *fast   = nv_hal_get_ops();
+    nv_threadpool_t *tp        = nv_tp_create(0); 
 
     scalar->forward_matvec(layer->packed_w, x, y_scalar, BENCH_ROWS, BENCH_COLS);
     fast->forward_matvec(layer->packed_w, x, y_avx2, BENCH_ROWS, BENCH_COLS);
+    nv_tp_forward(tp, fast, layer->packed_w, x, y_mt, BENCH_ROWS, BENCH_COLS);
 
     for (uint32_t r = 0; r < BENCH_ROWS; r++) {
-        if (y_scalar[r] != y_avx2[r]) {
-            fprintf(stderr, "MISMATCH at row %u: scalar=%d, avx2=%d\n", r, y_scalar[r], y_avx2[r]);
+        if (y_scalar[r] != y_avx2[r] || y_scalar[r] != y_mt[r]) {
+            fprintf(stderr, "MISMATCH at row %u: scalar=%d, avx2=%d, mt=%d\n",
+                    r, y_scalar[r], y_avx2[r], y_mt[r]);
+            nv_tp_destroy(tp);
             nv_arena_free(&arena);
             return 1;
         }
     }
-    printf("[OK] Bit-exact verification passed! (%u x %u weights)\n\n", BENCH_ROWS, BENCH_COLS);
+    printf("[OK] Bit-exact verification passed across %u threads! (%u x %u weights)\n\n",
+           nv_tp_num_threads(tp), BENCH_ROWS, BENCH_COLS);
 
     double t0 = get_time_ms();
     for (int it = 0; it < ITERATIONS; it++) {
@@ -59,10 +66,19 @@ int main(void) {
     }
     double t_fast = get_time_ms() - t1;
 
-    printf("Backend [%s]: %8.2f ms (%d iters)\n", scalar->name, t_scalar, ITERATIONS);
-    printf("Backend [%s]: %8.2f ms (%d iters)\n", fast->name, t_fast, ITERATIONS);
-    printf("Speedup: %.2fx faster!\n", t_scalar / t_fast);
+    double t2 = get_time_ms();
+    for (int it = 0; it < ITERATIONS; it++) {
+        nv_tp_forward(tp, fast, layer->packed_w, x, y_mt, BENCH_ROWS, BENCH_COLS);
+    }
+    double t_mt = get_time_ms() - t2;
 
+    printf("1. Backend [%s] (1 thread):  %8.2f ms\n", scalar->name, t_scalar);
+    printf("2. Backend [%s] (1 thread):   %8.2f ms (%.2fx vs scalar)\n",
+           fast->name, t_fast, t_scalar / t_fast);
+    printf("3. Backend [%s] (%u threads):  %8.2f ms (%.2fx vs scalar)\n",
+           fast->name, nv_tp_num_threads(tp), t_mt, t_scalar / t_mt);
+
+    nv_tp_destroy(tp);
     nv_arena_free(&arena);
     return 0;
 }
