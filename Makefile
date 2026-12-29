@@ -14,6 +14,11 @@ test: libnovram.a tests/test_train.c
 	$(CC) $(CFLAGS) tests/test_train.c libnovram.a $(LDFLAGS) -o test_train
 	./test_train
 
+bench: $(OBJ) tests/bench_hal.c
+	$(CC) $(CFLAGS) $(OBJ) tests/bench_hal.c -o bench_hal
+	./bench_hal
+
+
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
