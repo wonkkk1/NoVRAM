@@ -1,0 +1,23 @@
+CC      := gcc
+CFLAGS  := -std=c11 -Wall -Wextra -Werror -O3 -march=native -Iinclude -Isrc
+LDFLAGS := -lpthread -lm
+
+SRC := src/mem/arena.c src/nn/tensor.c src/hal/hal_scalar.c
+OBJ := $(SRC:.c=.o)
+
+all: libnovram.a
+
+libnovram.a: $(OBJ)
+	ar rcs $@ $^
+
+test: libnovram.a tests/test_train.c
+	$(CC) $(CFLAGS) tests/test_train.c libnovram.a $(LDFLAGS) -o test_train
+	./test_train
+
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+clean:
+	rm -f $(OBJ) libnovram.a test_train
+
+.PHONY: all test clean

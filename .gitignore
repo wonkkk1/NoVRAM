@@ -1,0 +1,7 @@
+*.o
+*.a
+*.so
+*.nvram
+novram-train
+novram-run
+test_*
